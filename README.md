@@ -1,0 +1,61 @@
+<div align="center">
+
+# 时隙 · DayEdge
+
+**在屏幕右侧看一眼，就知道这段自习时间还剩多少。**
+
+[![Android](https://img.shields.io/badge/Android-8.0%2B-524576?style=flat-square)](AndroidManifest.xml)
+[![Java](https://img.shields.io/badge/Java-JDK%2017-16705E?style=flat-square)](build.ps1)
+[![License](https://img.shields.io/badge/License-MIT-F5C36A?style=flat-square)](LICENSE)
+
+[下载 v1.1.3 测试版 APK](https://github.com/pythonwalden/dayedge/releases/download/v1.1.3/DayEdge.apk)　·　[版本说明](https://github.com/pythonwalden/dayedge/releases/tag/v1.1.3)　·　[作者主页](https://huangzhenyang.cn/)
+
+<img src="preview.png" width="720" alt="时隙晚间模式，右侧月牙指示当前时段已过去 79%，主界面显示剩余 1 小时 03 分">
+
+</div>
+
+## 一天，三段时间
+
+时隙按设备本地时间计算当前时段已过去的比例，向下取整。进度条从下往上走，每四分之一处有刻度。到点后自动隐藏，下一段从零开始。
+
+| 时段 | 屏幕边缘的标记 | 时长 |
+| --- | --- | ---: |
+| 08:00–11:30 | 薄荷青叶片 | 210 分钟 |
+| 13:00–17:20 | 暖杏橙与白色重瓣茉莉 | 260 分钟 |
+| 19:00–24:00 | 柔紫月牙与星星 | 300 分钟 |
+
+例如晚上 22:57，晚间时段已过 237 分钟，右边显示 **79%**，距离午夜还剩 **1 小时 03 分**。它只反映时间流逝，不记录你在做什么。三个时段固定在 [Day.java](src/Day.java) 中，修改后需重新构建。
+
+## 使用方法
+
+1. 安装 APK，打开「时隙」，点击开启，允许显示在其他应用上层。
+2. 回到桌面或其他应用，时间条会在上述时段出现。休息时或熄屏后自动隐藏。
+3. 需要关闭时，重新点击桌面图标，在主界面关闭时间条。小米设备若后台显示中断，可检查自启动管理和电池限制。
+
+## 运行与隐私
+
+- 无联网权限，不需要通知使用权或无障碍服务。时间条不接收触摸。
+- [前台服务](src/Edge.java)响应系统分钟、亮屏、解锁、时钟与时区广播，无定时轮询或唤醒锁。休息期间只移除视图，服务仍保留。
+- [开机与更新](src/Boot.java)仅在之前开启且仍有授权时尝试恢复。系统强制停止、厂商后台限制或撤销权限都可能影响显示。
+
+## 从源码构建
+
+在 Windows 上使用 PowerShell 7、JDK 17、curl.exe 和 tar.exe。工具默认下载至项目内的 .tools 目录。
+
+~~~powershell
+git clone https://github.com/pythonwalden/dayedge.git
+cd dayedge
+./setup.ps1
+./test.ps1
+./build.ps1
+~~~
+
+[自动测试](tests/Check.java)逐分钟检查全天 1,440 分钟，其中 770 分钟显示、670 分钟隐藏，并检查午夜边界。构建产物为 DayEdge.apk，包名为 cn.huangzhenyang.dayedge。
+
+发布页提供调试签名测试包。自行构建会生成本地 debug.keystore，请保留密钥以便覆盖升级，不要提交或分享。不同签名的 APK 无法直接覆盖安装。
+
+## 相关项目
+
+[学进度 BiliProgress](https://github.com/pythonwalden/biliprogress) 在屏幕顶部显示 B 站整门课的播放进度。两款应用可独立安装。
+
+[MIT License](LICENSE) · 黄震阳（pythonwalden）
