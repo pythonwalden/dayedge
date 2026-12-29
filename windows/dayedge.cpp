@@ -115,7 +115,51 @@ void paint(Bitmap& bitmap,float scale,int i,int minute) {
     symbol(g,i);
 }
 
+constexpr UINT_PTR fadeTimer=2;
+constexpr DWORD fadeMs=1800;
+constexpr BYTE opacity=198;
+
+BYTE fadeAlpha(ULONGLONG elapsed) {
+    if(elapsed>=fadeMs) return opacity;
+    double t=double(elapsed)/fadeMs;
+    return BYTE(opacity*t*t*(3-2*t)+0.5);
+}
+
+// Keep one painted bitmap only for the duration of the entrance.
+struct Frame {
+    HDC dc;
+    HBITMAP dib;
+    HGDIOBJ old;
+    POINT dst;
+    SIZE size;
+    ULONGLONG start;
+
+    void present(BYTE alpha) {
+        POINT src={};
+        BLENDFUNCTION blend={AC_SRC_OVER,0,alpha,AC_SRC_ALPHA};
+        UpdateLayeredWindow(window,nullptr,&dst,&size,dc,&src,0,&blend,ULW_ALPHA);
+    }
+    void release() {
+        if(!dc) return;
+        KillTimer(window,fadeTimer);
+        SelectObject(dc,old);
+        DeleteObject(dib);
+        DeleteDC(dc);
+        dc=nullptr;
+    }
+    void tick() {
+        if(!dc) return;
+        auto elapsed=GetTickCount64()-start;
+        present(fadeAlpha(elapsed));
+        if(elapsed>=fadeMs) release();
+    }
+};
+static Frame frame{};
+
 void render(int i,int m) {
+    bool animate=!IsWindowVisible(window) || frame.dc;
+    auto start=frame.dc?frame.start:GetTickCount64();
+    frame.release();
     RECT r{};
     SystemParametersInfoW(SPI_GETWORKAREA,0,&r,0);
     float scale=GetDpiForSystem()/96.f;
@@ -131,14 +175,13 @@ void render(int i,int m) {
         Bitmap bitmap(width,height,width*4,PixelFormat32bppPARGB,(BYTE*)bits);
         paint(bitmap,scale,i,m);
     }
-    POINT dst={r.right-width,(r.top+r.bottom-height)/2},src={};
-    SIZE size={width,height};
-    BLENDFUNCTION blend={AC_SRC_OVER,0,198,AC_SRC_ALPHA};
-    UpdateLayeredWindow(window,nullptr,&dst,&size,dc,&src,0,&blend,ULW_ALPHA);
+    frame={dc,dib,old,{r.right-width,(r.top+r.bottom-height)/2},{width,height},start};
+    if(animate && SetTimer(window,fadeTimer,32,nullptr)) frame.tick();
+    else {
+        frame.present(opacity);
+        frame.release();
+    }
     SetWindowPos(window,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_SHOWWINDOW);
-    SelectObject(dc,old);
-    DeleteObject(dib);
-    DeleteDC(dc);
 }
 
 void refresh() {
@@ -152,7 +195,10 @@ void refresh() {
         return;
     }
     int i=current(m);
-    if(i<0) ShowWindow(window,SW_HIDE);
+    if(i<0) {
+        frame.release();
+        ShowWindow(window,SW_HIDE);
+    }
     else render(i,m);
     SetTimer(window,1,(nextUpdate(m)-m)*60000-t.wSecond*1000-t.wMilliseconds+25,nullptr);
 }
@@ -188,7 +234,10 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
     case WM_APP+1:
         if(lp==WM_RBUTTONUP || lp==WM_LBUTTONUP) menu();
         return 0;
-    case WM_TIMER: case WM_TIMECHANGE: case WM_DISPLAYCHANGE:
+    case WM_TIMER:
+        if(wp==fadeTimer) { frame.tick(); return 0; }
+        [[fallthrough]];
+    case WM_TIMECHANGE: case WM_DISPLAYCHANGE:
     case WM_SETTINGCHANGE: case WM_DPICHANGED:
         if(window) { preview=-1; refresh(); }
         return 0;
@@ -196,6 +245,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
         if(wp==PBT_APMRESUMEAUTOMATIC || wp==PBT_APMRESUMESUSPEND) refresh();
         return TRUE;
     case WM_DESTROY:
+        frame.release();
         Shell_NotifyIconW(NIM_DELETE,&tray);
         PostQuitMessage(0);
         return 0;
@@ -205,6 +255,9 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
 
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
     if(!wcscmp(args,L"--test")) {
+        if(fadeAlpha(0)!=0 || fadeAlpha(fadeMs/2)!=99 || fadeAlpha(fadeMs)!=opacity) return 5;
+        for(int ms=1;ms<=int(fadeMs)+100;ms++)
+            if(fadeAlpha(ms)<fadeAlpha(ms-1) || fadeAlpha(ms)>opacity) return 6;
         for(int m=0;m<1440;m++) {
             int i=m<480?-1:m<690?0:m<780?-1:m<1040?1:m<1140?-1:2;
             if(current(m)!=i || nextUpdate(m)!=(i>=0?m+1:m<480?480:m<780?780:1140)) return 1;
