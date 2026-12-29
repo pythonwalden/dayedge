@@ -4,11 +4,12 @@
 
 **在屏幕右侧看一眼，就知道这段自习时间还剩多少。**
 
+[![Windows](https://img.shields.io/badge/Windows-x64-436487?style=flat-square)](windows/dayedge.cpp)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-524576?style=flat-square)](AndroidManifest.xml)
 [![Java](https://img.shields.io/badge/Java-JDK%2017-16705E?style=flat-square)](build.ps1)
 [![License](https://img.shields.io/badge/License-MIT-F5C36A?style=flat-square)](LICENSE)
 
-[下载 v1.1.3 测试版 APK](https://github.com/pythonwalden/dayedge/releases/download/v1.1.3/DayEdge.apk)　·　[版本说明](https://github.com/pythonwalden/dayedge/releases/tag/v1.1.3)　·　[作者主页](https://huangzhenyang.cn/)
+[Windows x64 下载](https://github.com/pythonwalden/dayedge/releases/latest/download/DayEdge.exe)　·　[Android APK 下载](https://github.com/pythonwalden/dayedge/releases/latest/download/DayEdge.apk)　·　[版本说明](https://github.com/pythonwalden/dayedge/releases/latest)　·　[作者主页](https://huangzhenyang.cn/#dayedge)
 
 <img src="preview.png" width="720" alt="时隙晚间模式，右侧月牙指示当前时段已过去 79%，主界面显示剩余 1 小时 03 分">
 
@@ -24,21 +25,31 @@
 | 13:00–17:20 | 暖杏橙与白色重瓣茉莉 | 260 分钟 |
 | 19:00–24:00 | 柔紫月牙与星星 | 300 分钟 |
 
-例如晚上 22:57，晚间时段已过 237 分钟，右边显示 **79%**，距离午夜还剩 **1 小时 03 分**。它只反映时间流逝，不记录你在做什么。三个时段固定在 [Day.java](src/Day.java) 中，修改后需重新构建。
+例如晚上 22:57，晚间时段已过 237 分钟，右边显示 **79%**，距离午夜还剩 **1 小时 03 分**。它只反映时间流逝，不记录你在做什么。三个时段分别固定在 [Android](src/Day.java) 和 [Windows](windows/dayedge.cpp) 源码 中，修改后需重新构建。
 
-## 使用方法
+## Windows 10（1703 及以上）与 Windows 11 · x64
+
+把 DayEdge.exe 保存到固定目录，双击运行。主屏幕工作区右侧会出现半透明置顶条，鼠标点击可穿透到下方窗口。休息时隐藏，点击系统托盘里的三色柱图标，可预览任一时段 15 秒。
+
+首次从新路径运行会为当前用户开启登录启动。托盘菜单可取消「登录时启动」或退出。卸载前先取消登录启动，再退出并删除程序。无需管理员权限，程序未做代码签名。
+
+原生 Win32 与 GDI+ 绘制，活动时对齐下一分钟刷新，休息时直接等到下一时段。无联网、持续动画或鼠标钩子。系统安全桌面、独占全屏或其他置顶窗口可能覆盖时间条。
+
+构建需要 PowerShell 7 和 x64 MinGW-w64，确保 g++、windres 和 gcc 在 PATH 中。运行 ./windows/build.ps1 生成 build/DayEdge.exe 并测试全天 1,440 分钟和下一次刷新时间。
+
+## Android 使用方法
 
 1. 安装 APK，打开「时隙」，点击开启，允许显示在其他应用上层。
 2. 回到桌面或其他应用，时间条会在上述时段出现。休息时或熄屏后自动隐藏。
 3. 需要关闭时，重新点击桌面图标，在主界面关闭时间条。小米设备若后台显示中断，可检查自启动管理和电池限制。
 
-## 运行与隐私
+## Android 运行与隐私
 
 - 无联网权限，不需要通知使用权或无障碍服务。时间条不接收触摸。
 - [前台服务](src/Edge.java)响应系统分钟、亮屏、解锁、时钟与时区广播，无定时轮询或唤醒锁。休息期间只移除视图，服务仍保留。
 - [开机与更新](src/Boot.java)仅在之前开启且仍有授权时尝试恢复。系统强制停止、厂商后台限制或撤销权限都可能影响显示。
 
-## 从源码构建
+## Android 从源码构建
 
 在 Windows 上使用 PowerShell 7、JDK 17、curl.exe 和 tar.exe。工具默认下载至项目内的 .tools 目录。
 
