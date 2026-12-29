@@ -115,8 +115,14 @@ void paint(Bitmap& bitmap,float scale,int i,int minute) {
     symbol(g,i);
 }
 
-constexpr UINT_PTR fadeTimer=2;
-constexpr DWORD fadeMs=1800;
+constexpr UINT_PTR animationTimer=2;
+constexpr DWORD fadeMs=1800, slideMs=520;
+
+LONG slideOffset(ULONGLONG elapsed,LONG width) {
+    if(elapsed>=slideMs) return width;
+    double t=double(elapsed)/slideMs;
+    return LONG(width*t*t);
+}
 constexpr BYTE opacity=198;
 
 BYTE fadeAlpha(ULONGLONG elapsed) {
@@ -125,7 +131,7 @@ BYTE fadeAlpha(ULONGLONG elapsed) {
     return BYTE(opacity*t*t*(3-2*t)+0.5);
 }
 
-// Keep one painted bitmap only for the duration of the entrance.
+// Keep one painted bitmap only for the duration of each transition.
 struct Frame {
     HDC dc;
     HBITMAP dib;
@@ -133,15 +139,19 @@ struct Frame {
     POINT dst;
     SIZE size;
     ULONGLONG start;
+    bool leaving;
 
-    void present(BYTE alpha) {
+    void present(BYTE alpha,LONG offset=0) {
+        // Clip at the working area edge, including on multi-monitor desktops.
+        POINT position={dst.x+offset,dst.y};
+        SIZE visible={size.cx-offset,size.cy};
         POINT src={};
         BLENDFUNCTION blend={AC_SRC_OVER,0,alpha,AC_SRC_ALPHA};
-        UpdateLayeredWindow(window,nullptr,&dst,&size,dc,&src,0,&blend,ULW_ALPHA);
+        UpdateLayeredWindow(window,nullptr,&position,&visible,dc,&src,0,&blend,ULW_ALPHA);
     }
     void release() {
         if(!dc) return;
-        KillTimer(window,fadeTimer);
+        KillTimer(window,animationTimer);
         SelectObject(dc,old);
         DeleteObject(dib);
         DeleteDC(dc);
@@ -150,15 +160,23 @@ struct Frame {
     void tick() {
         if(!dc) return;
         auto elapsed=GetTickCount64()-start;
-        present(fadeAlpha(elapsed));
-        if(elapsed>=fadeMs) release();
+        if(leaving) {
+            if(elapsed>=slideMs) {
+                release();
+                ShowWindow(window,SW_HIDE);
+            } else present(opacity,slideOffset(elapsed,size.cx));
+        } else {
+            present(fadeAlpha(elapsed));
+            if(elapsed>=fadeMs) release();
+        }
     }
 };
 static Frame frame{};
+static int lastMinute=-1;
 
-void render(int i,int m) {
-    bool animate=!IsWindowVisible(window) || frame.dc;
-    auto start=frame.dc?frame.start:GetTickCount64();
+void render(int i,int m,bool leaving=false) {
+    bool animate=leaving || !IsWindowVisible(window) || frame.dc;
+    auto start=frame.dc && !frame.leaving && !leaving ? frame.start : GetTickCount64();
     frame.release();
     RECT r{};
     SystemParametersInfoW(SPI_GETWORKAREA,0,&r,0);
@@ -169,17 +187,26 @@ void render(int i,int m) {
     HDC dc=CreateCompatibleDC(nullptr);
     void* bits=nullptr;
     HBITMAP dib=CreateDIBSection(dc,&bi,DIB_RGB_COLORS,&bits,nullptr,0);
-    if(!dib) { DeleteDC(dc); return; }
+    if(!dib) {
+        DeleteDC(dc);
+        if(leaving) ShowWindow(window,SW_HIDE);
+        return;
+    }
+    lastMinute=m;
     HGDIOBJ old=SelectObject(dc,dib);
     {
         Bitmap bitmap(width,height,width*4,PixelFormat32bppPARGB,(BYTE*)bits);
         paint(bitmap,scale,i,m);
     }
-    frame={dc,dib,old,{r.right-width,(r.top+r.bottom-height)/2},{width,height},start};
-    if(animate && SetTimer(window,fadeTimer,32,nullptr)) frame.tick();
+    frame={dc,dib,old,{r.right-width,(r.top+r.bottom-height)/2},{width,height},start,leaving};
+    if(animate && SetTimer(window,animationTimer,leaving?16:32,nullptr)) {
+        frame.tick();
+        if(leaving) return;
+    }
     else {
-        frame.present(opacity);
+        if(!leaving) frame.present(opacity);
         frame.release();
+        if(leaving) { ShowWindow(window,SW_HIDE); return; }
     }
     SetWindowPos(window,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_SHOWWINDOW);
 }
@@ -195,11 +222,9 @@ void refresh() {
         return;
     }
     int i=current(m);
-    if(i<0) {
-        frame.release();
-        ShowWindow(window,SW_HIDE);
-    }
-    else render(i,m);
+    if(i>=0) render(i,m);
+    else if(IsWindowVisible(window) && lastMinute>=0 && !(frame.dc && frame.leaving))
+        render(current(lastMinute),lastMinute,true);
     SetTimer(window,1,(nextUpdate(m)-m)*60000-t.wSecond*1000-t.wMilliseconds+25,nullptr);
 }
 
@@ -235,7 +260,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
         if(lp==WM_RBUTTONUP || lp==WM_LBUTTONUP) menu();
         return 0;
     case WM_TIMER:
-        if(wp==fadeTimer) { frame.tick(); return 0; }
+        if(wp==animationTimer) { frame.tick(); return 0; }
         [[fallthrough]];
     case WM_TIMECHANGE: case WM_DISPLAYCHANGE:
     case WM_SETTINGCHANGE: case WM_DPICHANGED:
@@ -255,6 +280,9 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
 
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
     if(!wcscmp(args,L"--test")) {
+        if(slideOffset(0,65)!=0 || slideOffset(slideMs,65)!=65) return 7;
+        for(int ms=1;ms<=int(slideMs);ms++)
+            if(slideOffset(ms,65)<slideOffset(ms-1,65) || slideOffset(ms-1,65)>=65) return 8;
         if(fadeAlpha(0)!=0 || fadeAlpha(fadeMs/2)!=99 || fadeAlpha(fadeMs)!=opacity) return 5;
         for(int ms=1;ms<=int(fadeMs)+100;ms++)
             if(fadeAlpha(ms)<fadeAlpha(ms-1) || fadeAlpha(ms)>opacity) return 6;

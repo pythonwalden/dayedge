@@ -8,5 +8,5 @@ try {
     if($LASTEXITCODE){throw 'compile failed'}
     $test=Start-Process ../build/DayEdge.exe -ArgumentList '--test' -Wait -PassThru -WindowStyle Hidden
     if($test.ExitCode){throw 'Schedule test failed'}
-    'PASS: 1440 minutes, timer deadlines and fade curve'
+    'PASS: 1440 minutes, timer deadlines and fade/slide curves'
 } finally { Pop-Location }
