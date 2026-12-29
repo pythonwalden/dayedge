@@ -97,22 +97,22 @@ void paint(Bitmap& bitmap,float scale,int i,int minute) {
     for(Pen* pen:{&border,&track,&fill}) {
         pen->SetStartCap(LineCapRound);
         pen->SetEndCap(LineCapRound);
-        g.DrawLine(pen,w-5.5f,h-15,w-5.5f,pen==&fill?y:15.f);
+        g.DrawLine(pen,5.5f,h-15,5.5f,pen==&fill?y:15.f);
     }
     SolidBrush white(Color(0xffffffff)), dark(ink);
-    for(int k=1;k<=3;k++) g.FillEllipse(&white,w-7,13.5f+(h-30)*k/4,3.f,3.f);
+    for(int k=1;k<=3;k++) g.FillEllipse(&white,4.f,13.5f+(h-30)*k/4,3.f,3.f);
     Pen capsule(ink,22);
-    capsule.SetStartCap(LineCapRound);
-    g.DrawLine(&capsule,12.f,y,w-13,y);
-    g.FillEllipse(&dark,w-29,y-14,28.f,28.f);
+    capsule.SetEndCap(LineCapRound);
+    g.DrawLine(&capsule,13.f,y,w-12,y);
+    g.FillEllipse(&dark,1.f,y-14,28.f,28.f);
     wchar_t text[8];
     swprintf(text,8,L"%d%%",100*elapsed/duration);
     Font font(L"Segoe UI",12,FontStyleBold,UnitPixel);
     StringFormat fmt;
     fmt.SetAlignment(StringAlignmentCenter);
     fmt.SetLineAlignment(StringAlignmentCenter);
-    g.DrawString(text,-1,&font,PointF(19,y),&fmt,&white);
-    g.TranslateTransform(w-15,y);
+    g.DrawString(text,-1,&font,PointF(w-19,y),&fmt,&white);
+    g.TranslateTransform(15,y);
     symbol(g,i);
 }
 
@@ -160,9 +160,9 @@ struct Frame {
         lastAlpha=alpha;
         lastOffset=offset;
         // Clip at the working area edge, including on multi-monitor desktops.
-        POINT position={dst.x+offset,dst.y};
+        POINT position=dst;
         SIZE visible={size.cx-offset,size.cy};
-        POINT src={};
+        POINT src={offset,0};
         BLENDFUNCTION blend={AC_SRC_OVER,0,alpha,AC_SRC_ALPHA};
         UpdateLayeredWindow(window,nullptr,&position,&visible,dc,&src,0,&blend,ULW_ALPHA);
     }
@@ -214,7 +214,7 @@ void render(int i,int m,bool leaving=false) {
         Bitmap bitmap(width,height,width*4,PixelFormat32bppPARGB,(BYTE*)bits);
         paint(bitmap,scale,i,m);
     }
-    frame={dc,dib,old,{r.right-width,(r.top+r.bottom-height)/2},{width,height},start,leaving};
+    frame={dc,dib,old,{r.left,(r.top+r.bottom-height)/2},{width,height},start,leaving};
     if(animate) {
         frame.tick();
         if(leaving) return;
