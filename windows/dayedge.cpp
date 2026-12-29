@@ -1,6 +1,7 @@
 #define _WIN32_WINNT 0x0A00
 #include <windows.h>
 #include <shellapi.h>
+#include <dwmapi.h>
 #include <gdiplus.h>
 #include <cmath>
 #include <cwchar>
@@ -115,17 +116,28 @@ void paint(Bitmap& bitmap,float scale,int i,int minute) {
     symbol(g,i);
 }
 
-constexpr UINT_PTR animationTimer=2;
+// High resolution timestamps without changing the system timer period.
+double nowMs() {
+    static const double msPerTick=[] {
+        LARGE_INTEGER f;
+        QueryPerformanceFrequency(&f);
+        return 1000.0/f.QuadPart;
+    }();
+    LARGE_INTEGER t;
+    QueryPerformanceCounter(&t);
+    return t.QuadPart*msPerTick;
+}
 constexpr DWORD fadeMs=1800, slideMs=520;
 
-LONG slideOffset(ULONGLONG elapsed,LONG width) {
+LONG slideOffset(double elapsed,LONG width) {
     if(elapsed>=slideMs) return width;
     double t=double(elapsed)/slideMs;
-    return LONG(width*t*t);
+    // Accelerate gently, then ease off near the edge.
+    return LONG(width*t*t*(2.6-1.6*t));
 }
 constexpr BYTE opacity=198;
 
-BYTE fadeAlpha(ULONGLONG elapsed) {
+BYTE fadeAlpha(double elapsed) {
     if(elapsed>=fadeMs) return opacity;
     double t=double(elapsed)/fadeMs;
     return BYTE(opacity*t*t*(3-2*t)+0.5);
@@ -138,10 +150,15 @@ struct Frame {
     HGDIOBJ old;
     POINT dst;
     SIZE size;
-    ULONGLONG start;
+    double start;
     bool leaving;
+    int lastAlpha=-1;
+    LONG lastOffset=-1;
 
     void present(BYTE alpha,LONG offset=0) {
+        if(lastAlpha==alpha && lastOffset==offset) return;
+        lastAlpha=alpha;
+        lastOffset=offset;
         // Clip at the working area edge, including on multi-monitor desktops.
         POINT position={dst.x+offset,dst.y};
         SIZE visible={size.cx-offset,size.cy};
@@ -151,7 +168,6 @@ struct Frame {
     }
     void release() {
         if(!dc) return;
-        KillTimer(window,animationTimer);
         SelectObject(dc,old);
         DeleteObject(dib);
         DeleteDC(dc);
@@ -159,7 +175,7 @@ struct Frame {
     }
     void tick() {
         if(!dc) return;
-        auto elapsed=GetTickCount64()-start;
+        auto elapsed=nowMs()-start;
         if(leaving) {
             if(elapsed>=slideMs) {
                 release();
@@ -176,7 +192,7 @@ static int lastMinute=-1;
 
 void render(int i,int m,bool leaving=false) {
     bool animate=leaving || !IsWindowVisible(window) || frame.dc;
-    auto start=frame.dc && !frame.leaving && !leaving ? frame.start : GetTickCount64();
+    auto start=frame.dc && !frame.leaving && !leaving ? frame.start : nowMs();
     frame.release();
     RECT r{};
     SystemParametersInfoW(SPI_GETWORKAREA,0,&r,0);
@@ -199,14 +215,13 @@ void render(int i,int m,bool leaving=false) {
         paint(bitmap,scale,i,m);
     }
     frame={dc,dib,old,{r.right-width,(r.top+r.bottom-height)/2},{width,height},start,leaving};
-    if(animate && SetTimer(window,animationTimer,leaving?16:32,nullptr)) {
+    if(animate) {
         frame.tick();
         if(leaving) return;
     }
     else {
-        if(!leaving) frame.present(opacity);
+        frame.present(opacity);
         frame.release();
-        if(leaving) { ShowWindow(window,SW_HIDE); return; }
     }
     SetWindowPos(window,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_SHOWWINDOW);
 }
@@ -260,8 +275,6 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
         if(lp==WM_RBUTTONUP || lp==WM_LBUTTONUP) menu();
         return 0;
     case WM_TIMER:
-        if(wp==animationTimer) { frame.tick(); return 0; }
-        [[fallthrough]];
     case WM_TIMECHANGE: case WM_DISPLAYCHANGE:
     case WM_SETTINGCHANGE: case WM_DPICHANGED:
         if(window) { preview=-1; refresh(); }
@@ -332,7 +345,17 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
     Shell_NotifyIconW(NIM_ADD,&tray);
     refresh();
     MSG msg;
-    while(GetMessageW(&msg,nullptr,0,0)>0) {
+    for(;;) {
+        // Wait for composition only during a transition. Otherwise sleep on messages.
+        if(frame.dc) {
+            if(!PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) {
+                double before=nowMs();
+                if(FAILED(DwmFlush()) || nowMs()-before<1.0) Sleep(8);
+                frame.tick();
+                continue;
+            }
+            if(msg.message==WM_QUIT) break;
+        } else if(GetMessageW(&msg,nullptr,0,0)<=0) break;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
